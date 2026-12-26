@@ -32,7 +32,7 @@ jobs:
           test "$(tools/rs_tool.sh artifact_name name web --features click_gui,mobile_ui)" = "torch-client-html-mobile-beta.html"
           tools/rs_tool.sh artifact_name has click_gui --features desktop_clickgui
           rustc -O --edition=2021 tools/serve_web.rs -o /tmp/serve_web
-          for tool in wasm_symbols wasm_repair wasm_scrub wasm_verify wgsl_strip pack_assets js_strip minify_page world_wasm pack_single_html lang gen_legacy_blocks gen_push_reactions gen_sound_types protogen; do
+          for tool in wasm_symbols wasm_repair wasm_scrub wasm_verify wgsl_strip pack_assets js_strip minify_page world_wasm pack_single_html lang gen_legacy_blocks gen_push_reactions gen_sound_types protogen gen_icon; do
             rustc -O --edition=2021 "tools/$tool.rs" -o "/tmp/$tool"
           done
 
