@@ -18,8 +18,10 @@ use crate::session::Gamemode;
 
 #[cfg(any(target_os = "android", test))]
 mod android;
+pub(crate) mod radial;
 pub(crate) mod settings;
 
+use radial::{RadialMenu, RadialSettings, RadialStick, Tilt};
 use settings::{PadAction, Profile, STORE};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -162,6 +164,13 @@ pub(crate) struct Pad {
     drop_since: Option<f32>,
     drop_next: f32,
     drop_stack: bool,
+    radial: RadialMenu,
+    radial_cfg: RadialSettings,
+    radial_stick_active: usize,
+    radial_extra: Option<Action>,
+    radial_hotbar: i32,
+    radial_swallow: bool,
+    radial_block_hotbar: bool,
 }
 
 impl Pad {
@@ -223,35 +232,42 @@ impl Pad {
             return (Vec::new(), self.just(CLOSE));
         }
 
+        let radial_open = self.radial.is_open() || self.radial_swallow;
+        let normal = !radial_open;
+        let move_ok = !radial_open
+            || (!self.radial_swallow
+                && matches!(self.radial_cfg.stick, RadialStick::Right));
         let sneak_button = [map.button(PadAction::Sneak)];
         let sprint_button = [map.button(PadAction::Sprint)];
         let hold_sneak = modes.flying || modes.hold_sneak;
         if hold_sneak {
             self.sneak = false;
-        } else if self.just(sneak_button) {
+        } else if normal && self.just(sneak_button) {
             self.sneak = !self.sneak;
         }
-        let sneak = if hold_sneak {
-            self.down(sneak_button)
-        } else {
-            self.sneak
-        };
+        let sneak = normal
+            && if hold_sneak {
+                self.down(sneak_button)
+            } else {
+                self.sneak
+            };
 
-        let sprint = if modes.toggle_sprint {
-            self.down(sprint_button)
-        } else {
-            if self.just(sprint_button) {
-                self.sprint = true;
-            }
-            if !self.walk.forward {
-                self.sprint = false;
-            }
-            self.sprint
-        };
+        let sprint = normal
+            && if modes.toggle_sprint {
+                self.down(sprint_button)
+            } else {
+                if self.just(sprint_button) {
+                    self.sprint = true;
+                }
+                if !self.walk.forward {
+                    self.sprint = false;
+                }
+                self.sprint
+            };
 
         let drop_button = [map.button(PadAction::Drop)];
-        let drop_down = self.down(drop_button);
-        let drop_just = self.just(drop_button);
+        let drop_down = normal && self.down(drop_button);
+        let drop_just = normal && self.just(drop_button);
         let (drop_emit, drop_stack) = if !drop_down {
             self.drop_since = None;
             (false, false)
@@ -270,12 +286,12 @@ impl Pad {
             (false, false)
         };
         self.drop_stack = drop_stack;
-        let down = |action: PadAction| self.down([map.button(action)]);
+        let down = |action: PadAction| normal && self.down([map.button(action)]);
         let held = [
-            (self.walk.forward, Action::Forward),
-            (self.walk.back, Action::Back),
-            (self.walk.left, Action::Left),
-            (self.walk.right, Action::Right),
+            (move_ok && self.walk.forward, Action::Forward),
+            (move_ok && self.walk.back, Action::Back),
+            (move_ok && self.walk.left, Action::Left),
+            (move_ok && self.walk.right, Action::Right),
             (down(PadAction::Jump), Action::Jump),
             (sneak, Action::Sneak),
             (sprint, Action::Sprint),
@@ -289,11 +305,125 @@ impl Pad {
             (down(PadAction::Chat), Action::Chat),
             (down(PadAction::PlayerList), Action::PlayerList),
         ];
-        let actions = held
+        let mut actions: Vec<Action> = held
             .into_iter()
             .filter_map(|(on, action)| on.then_some(action))
             .collect();
-        (actions, self.just([map.button(PadAction::Pause)]))
+        if let Some(extra) = self.radial_extra.take() {
+            actions.push(extra);
+        }
+        let back = !radial_open && self.just([map.button(PadAction::Pause)]);
+        (actions, back)
+    }
+
+    fn radial_step(&mut self, map: &Profile, cfg: &RadialSettings, now: f32) {
+        self.radial_swallow = false;
+        self.radial_block_hotbar = false;
+        self.radial_extra = None;
+        if !self.in_world {
+            if self.radial.is_open() {
+                self.radial.cancel();
+            }
+            return;
+        }
+        let tilt = Tilt::for_deadzone(map.look_deadzone());
+        let sticks = [self.axes.left, self.axes.right];
+        self.radial.sample(sticks, now);
+        let opener = map.button(PadAction::Radial);
+        let opener_just = self.just([opener]);
+        let opener_up = self.released([opener]);
+        let south_just = self.just([GamepadButton::South]);
+        let east_just = self.just([GamepadButton::East, GamepadButton::Start]);
+
+        if !self.radial.is_open() {
+            if opener_just {
+                self.radial_block_hotbar = true;
+                let which = match cfg.stick {
+                    RadialStick::Right => 1,
+                    RadialStick::Left => 0,
+                    RadialStick::Either => {
+                        if sticks[0].length() > sticks[1].length() {
+                            0
+                        } else {
+                            1
+                        }
+                    }
+                };
+                self.radial_stick_active = which;
+                self.radial.open(which, sticks[which], tilt, now);
+            }
+            return;
+        }
+        self.radial_block_hotbar = true;
+
+        let mut closed = false;
+        let mut commit: Option<usize> = None;
+        match cfg.mode {
+            radial::RadialMode::Hold => {
+                if east_just {
+                    self.radial.cancel();
+                    closed = true;
+                } else if opener_up {
+                    commit = self.radial.commit(now);
+                    closed = true;
+                }
+            }
+            radial::RadialMode::Toggle => {
+                if self.radial.latched() {
+                    if opener_just || south_just {
+                        commit = self.radial.commit_settled(now);
+                        closed = true;
+                    } else if east_just {
+                        self.radial.cancel();
+                        closed = true;
+                    }
+                } else if east_just {
+                    self.radial.cancel();
+                    closed = true;
+                } else if opener_up {
+                    self.radial.latch();
+                }
+            }
+        }
+        if closed {
+            self.radial_swallow = true;
+            self.radial_block_hotbar = true;
+            if let Some(slot) = commit {
+                let action = cfg.page(self.radial.page()).slot(slot).action();
+                if let Some(action) = action {
+                    if let Some(key) = action.key_action() {
+                        self.radial_extra = Some(key);
+                    } else {
+                        self.radial_hotbar += action.hotbar_step();
+                    }
+                }
+            }
+            return;
+        }
+
+        let active = match cfg.stick {
+            RadialStick::Right => 1,
+            RadialStick::Left => 0,
+            RadialStick::Either => {
+                let current = self.radial_stick_active.min(1);
+                let other = 1 - current;
+                if sticks[current].length() < tilt.keep && sticks[other].length() >= tilt.select {
+                    self.radial_stick_active = other;
+                    self.radial.took_over();
+                    other
+                } else {
+                    current
+                }
+            }
+        };
+        let stick = sticks[active];
+        let pages = cfg.pages.len().max(1);
+        let prev = self.just([GamepadButton::LeftTrigger]);
+        let next = self.just([GamepadButton::RightTrigger]);
+        if prev || next {
+            self.radial.turn_page(next, stick, tilt, pages);
+        }
+        self.radial.update(stick, tilt, now);
     }
 
     fn point(&mut self, axes: &Axes, size: Vec2, dt: f32, now: f32, profile: &Profile) -> Vec2 {
@@ -385,13 +515,17 @@ fn pad_keys(
         STORE.lock().unwrap().flush();
     }
     let on_settings = state.screen == crate::gui::Screen::GamepadSettings;
-    let (profile, capturing) = {
+    let (profile, capturing, radial_cfg) = {
         let mut store = STORE.lock().unwrap();
         if !on_settings {
             store.capturing = None;
             store.flush();
         }
-        (*store.profile(), store.capturing.is_some())
+        (
+            *store.profile(),
+            store.capturing.is_some(),
+            store.radial.clone(),
+        )
     };
     let (pressed, axes) = read_pads(gamepads.iter(), &profile);
     let walk = stick_walk(axes.left, profile.move_deadzone());
@@ -424,7 +558,10 @@ fn pad_keys(
         toggle_sprint: state.options.toggle_sprint,
         hold_sneak: state.options.touch_sneak == crate::gui::TouchSneak::Hold,
     };
-    let (actions, back) = pad.wants_at(modes, &profile, time.elapsed_secs());
+    pad.radial_cfg = radial_cfg;
+    let now = time.elapsed_secs();
+    pad.radial_step(&profile, &pad.radial_cfg.clone(), now);
+    let (actions, back) = pad.wants_at(modes, &profile, now);
     feed(&mut state.keybinds.pad, &actions, back);
     state.keybinds.pad.drop_stack = pad.drop_stack;
 }
@@ -465,11 +602,21 @@ fn pad_play(
     pad.cursor = None;
     pad.scroll = 0.0;
 
-    let mut turn = curve(axes.right, &profile)
-        * LOOK_DEGREES_PER_SEC
-        * dt
-        * crate::renderer::input::look_multiplier()
-        * crate::modules::zoom::look_ratio();
+    let radial_uses_right = pad.radial.is_open()
+        && match pad.radial_cfg.stick {
+            RadialStick::Right => true,
+            RadialStick::Left => false,
+            RadialStick::Either => pad.radial_stick_active == 1,
+        };
+    let mut turn = if radial_uses_right {
+        Vec2::ZERO
+    } else {
+        curve(axes.right, &profile)
+            * LOOK_DEGREES_PER_SEC
+            * dt
+            * crate::renderer::input::look_multiplier()
+            * crate::modules::zoom::look_ratio()
+    };
     if state.options.invert_mouse_x {
         turn.x = -turn.x;
     }
@@ -480,8 +627,13 @@ fn pad_play(
         apply_look(turn.x, turn.y, &mut angles, &shared, camera.free(), dt);
     }
 
-    let step = pad.just([profile.button(PadAction::HotbarNext)]) as i32
-        - pad.just([profile.button(PadAction::HotbarPrevious)]) as i32;
+    let mut step = if pad.radial_block_hotbar {
+        0
+    } else {
+        pad.just([profile.button(PadAction::HotbarNext)]) as i32
+            - pad.just([profile.button(PadAction::HotbarPrevious)]) as i32
+    };
+    step += std::mem::take(&mut pad.radial_hotbar);
     if step == 0 {
         return;
     }
@@ -490,6 +642,19 @@ fn pad_play(
         let current = s.session.hotbar_target.unwrap_or(s.session.hotbar_selected);
         s.session.hotbar_target = Some(hotbar_step(current, step));
     }
+}
+
+pub(crate) fn draw_overlay(
+    p: &mut Painter,
+    pad: &Pad,
+    vw: f32,
+    vh: f32,
+    now: f32,
+) {
+    if !pad.radial.is_open() || !pad.radial.shown(now) {
+        return;
+    }
+    radial::draw(p, &pad.radial_cfg, &pad.radial, vw, vh);
 }
 
 pub(crate) fn draw_cursor(p: &mut Painter, at: Vec2) {
@@ -905,5 +1070,102 @@ mod tests {
         assert_eq!(hotbar_step(8, 1), 0);
         assert_eq!(hotbar_step(0, -1), 8);
         assert_eq!(hotbar_step(3, 1), 4);
+    }
+
+    fn radial_pad() -> (Pad, RadialSettings) {
+        let cfg = RadialSettings::default();
+        let mut pad = pad_in_world();
+        pad.radial_cfg = cfg.clone();
+        (pad, cfg)
+    }
+
+    #[test]
+    fn holding_the_radial_button_aims_and_release_runs_the_slot() {
+        let (mut pad, cfg) = radial_pad();
+        let now = 10.0;
+        pad.advance([DPadRight], STILL, true);
+        pad.axes = Axes::default();
+        pad.radial_step(DEFAULT, &cfg, now);
+        assert!(pad.radial.is_open());
+        assert_eq!(pad.wants_at(ON_FOOT, DEFAULT, now).0, vec![]);
+
+        pad.axes = Axes {
+            right: Vec2::new(0.0, 1.0),
+            left: Vec2::ZERO,
+        };
+        pad.radial_step(DEFAULT, &cfg, now + 0.10);
+        assert_eq!(pad.radial.selected(), Some(4));
+        assert_eq!(pad.wants_at(ON_FOOT, DEFAULT, now + 0.10).0, vec![]);
+
+        pad.advance([], STILL, true);
+        pad.axes = Axes::default();
+        pad.radial_step(DEFAULT, &cfg, now + 0.20);
+        let (actions, back) = pad.wants_at(ON_FOOT, DEFAULT, now + 0.20);
+        assert_eq!(actions, vec![Action::PlayerList]);
+        assert!(!back);
+        assert!(!pad.radial.is_open());
+    }
+
+    #[test]
+    fn radial_east_cancels_without_running_player_list() {
+        let (mut pad, cfg) = radial_pad();
+        pad.advance([DPadRight], STILL, true);
+        pad.radial_step(DEFAULT, &cfg, 1.0);
+        pad.axes = Axes {
+            right: Vec2::new(0.0, 1.0),
+            left: Vec2::ZERO,
+        };
+        pad.radial_step(DEFAULT, &cfg, 1.10);
+        pad.advance([East], STILL, true);
+        pad.radial_step(DEFAULT, &cfg, 1.20);
+        assert!(!pad.radial.is_open());
+        let (actions, _) = pad.wants_at(ON_FOOT, DEFAULT, 1.20);
+        assert!(actions.is_empty());
+    }
+
+    #[test]
+    fn toggle_radial_latches_and_south_commits_without_jumping() {
+        let (mut pad, mut cfg) = radial_pad();
+        cfg.mode = radial::RadialMode::Toggle;
+        pad.radial_cfg = cfg.clone();
+        pad.advance([DPadRight], STILL, true);
+        pad.radial_step(DEFAULT, &cfg, 2.0);
+        pad.advance([], STILL, true);
+        pad.radial_step(DEFAULT, &cfg, 2.05);
+        assert!(pad.radial.latched());
+
+        pad.axes = Axes {
+            right: Vec2::new(0.0, 1.0),
+            left: Vec2::ZERO,
+        };
+        pad.radial_step(DEFAULT, &cfg, 2.10);
+        pad.radial_step(DEFAULT, &cfg, 2.30);
+        pad.advance([South], STILL, true);
+        pad.radial_step(DEFAULT, &cfg, 2.35);
+        let (actions, _) = pad.wants_at(ON_FOOT, DEFAULT, 2.35);
+        assert_eq!(actions, vec![Action::PlayerList]);
+        assert!(!actions.contains(&Action::Jump));
+        assert!(!pad.radial.is_open());
+    }
+
+    #[test]
+    fn radial_hotbar_actions_leave_a_step_for_pad_play() {
+        let (mut pad, mut cfg) = radial_pad();
+        cfg.pages[0].slots[4] = radial::Slot::Action(radial::RadialAction::HotbarNext);
+        pad.radial_cfg = cfg.clone();
+        pad.advance([DPadRight], STILL, true);
+        pad.radial_step(DEFAULT, &cfg, 4.0);
+        pad.axes = Axes {
+            right: Vec2::new(0.0, 1.0),
+            left: Vec2::ZERO,
+        };
+        pad.radial_step(DEFAULT, &cfg, 4.10);
+        pad.advance([], STILL, true);
+        pad.axes = Axes::default();
+        pad.radial_step(DEFAULT, &cfg, 4.20);
+        let (actions, _) = pad.wants_at(ON_FOOT, DEFAULT, 4.20);
+        assert!(actions.is_empty());
+        assert_eq!(pad.radial_extra, None);
+        assert_eq!(pad.radial_hotbar, 1);
     }
 }

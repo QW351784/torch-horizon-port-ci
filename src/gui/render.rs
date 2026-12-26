@@ -1071,6 +1071,7 @@ pub(crate) fn draw_gui(
     frames: Res<GuiFrames>,
     mut scratch: Local<crate::gui::painter::PainterBuffers>,
     #[cfg(feature = "skins")] mut faces: ResMut<crate::gui::player_faces::PlayerFaces>,
+    #[cfg(feature = "gamepad")] pad: Option<Res<crate::gamepad::Pad>>,
     view: Option<Res<crate::renderer::FrameView>>,
     camera_view: Option<Res<crate::renderer::input::CameraView>>,
     item_assets: Option<Res<crate::renderer::item_assets::ItemAssets>>,
@@ -1142,6 +1143,12 @@ pub(crate) fn draw_gui(
         #[cfg(feature = "skins")]
         &mut faces,
     );
+    #[cfg(feature = "gamepad")]
+    if state.screen == Screen::None
+        && let Some(pad) = &pad
+    {
+        crate::gamepad::draw_overlay(&mut painter, pad, vw, vh, time.elapsed_secs());
+    }
     let bufs = painter.into_buffers();
 
     frames.push(

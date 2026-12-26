@@ -41,5 +41,17 @@
   "gamepad.dpad_up": "D-pad Up",
   "gamepad.dpad_down": "D-pad Down",
   "gamepad.dpad_left": "D-pad Left",
-  "gamepad.dpad_right": "D-pad Right"
+  "gamepad.dpad_right": "D-pad Right",
+  "gamepad.radial": "Radial Menu",
+  "gamepad.radial_mode": "Radial Mode",
+  "gamepad.radial_mode.hold": "Hold",
+  "gamepad.radial_mode.toggle": "Toggle",
+  "gamepad.radial_stick": "Radial Stick",
+  "gamepad.radial_stick.right": "Right",
+  "gamepad.radial_stick.left": "Left",
+  "gamepad.radial_stick.either": "Either",
+  "gamepad.radial_edit": "Edit Radial Menu...",
+  "gamepad.radial_reset_page": "Reset Page",
+  "gamepad.radial_add_page": "Add Page",
+  "gamepad.radial_delete_page": "Delete Page"
 }

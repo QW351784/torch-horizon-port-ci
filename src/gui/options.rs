@@ -1230,7 +1230,7 @@ pub(crate) fn corner_covers_list(
         #[cfg(feature = "audio")]
         Screen::AudioSettings | Screen::Music => true,
         #[cfg(feature = "gamepad")]
-        Screen::GamepadSettings => true,
+        Screen::GamepadSettings | Screen::RadialMenuEditor => true,
         _ => false,
     };
     let (_, list_y, _, _) = LAYOUT.content_rect(vw, vh);

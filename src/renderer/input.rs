@@ -1829,6 +1829,8 @@ pub(super) fn toggle_screen(
                     Screen::MouseSettings => Screen::Controls,
                     #[cfg(feature = "gamepad")]
                     Screen::GamepadSettings => Screen::Controls,
+                    #[cfg(feature = "gamepad")]
+                    Screen::RadialMenuEditor => Screen::GamepadSettings,
                     #[cfg(all(target_arch = "wasm32", feature = "asset_download"))]
                     Screen::ExportAssets => Screen::ManageStorage,
                     Screen::ExportLog => Screen::ManageStorage,

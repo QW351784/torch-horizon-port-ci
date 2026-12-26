@@ -41,5 +41,17 @@
   "gamepad.dpad_up": "Крест. вверх",
   "gamepad.dpad_down": "Крест. вниз",
   "gamepad.dpad_left": "Крест. влево",
-  "gamepad.dpad_right": "Крест. вправо"
+  "gamepad.dpad_right": "Крест. вправо",
+  "gamepad.radial": "Радиальное меню",
+  "gamepad.radial_mode": "Режим меню",
+  "gamepad.radial_mode.hold": "Удержание",
+  "gamepad.radial_mode.toggle": "Переключение",
+  "gamepad.radial_stick": "Стик выбора",
+  "gamepad.radial_stick.right": "Правый",
+  "gamepad.radial_stick.left": "Левый",
+  "gamepad.radial_stick.either": "Любой",
+  "gamepad.radial_edit": "Настроить радиальное меню...",
+  "gamepad.radial_reset_page": "Сбросить страницу",
+  "gamepad.radial_add_page": "Добавить страницу",
+  "gamepad.radial_delete_page": "Удалить страницу"
 }

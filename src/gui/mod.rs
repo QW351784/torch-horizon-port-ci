@@ -45,6 +45,8 @@ pub mod focus;
 pub mod gamemode_switcher;
 #[cfg(feature = "gamepad")]
 pub mod gamepad_menu;
+#[cfg(feature = "gamepad")]
+pub mod radial_menu;
 pub mod health;
 pub mod hud;
 #[cfg(feature = "hud_editor")]
@@ -206,6 +208,8 @@ pub enum Screen {
     MouseSettings,
     #[cfg(feature = "gamepad")]
     GamepadSettings,
+    #[cfg(feature = "gamepad")]
+    RadialMenuEditor,
     #[cfg(feature = "mobile_ui")]
     TouchLayout,
     GameSettings,
@@ -383,7 +387,7 @@ impl Screen {
             return true;
         }
         #[cfg(feature = "gamepad")]
-        if self == Screen::GamepadSettings {
+        if matches!(self, Screen::GamepadSettings | Screen::RadialMenuEditor) {
             return true;
         }
         #[cfg(all(target_arch = "wasm32", feature = "asset_download"))]
@@ -2121,6 +2125,8 @@ pub struct GuiState {
     pub gamepad_scroll: f32,
     #[cfg(feature = "gamepad")]
     pub gamepad_scroll_drag: Option<f32>,
+    #[cfg(feature = "gamepad")]
+    pub radial_page: usize,
     pub nav: Option<Screen>,
     pub screen_buttons: Vec<MouseButton>,
     pub death: death::DeathState,

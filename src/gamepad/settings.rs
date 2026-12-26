@@ -7,6 +7,8 @@ use crate::gui::keybinds::{Action, BINDS};
 use crate::lang::{Key, tr};
 use crate::platform::storage::GAMEPAD;
 
+use super::radial::RadialSettings;
+
 pub(crate) const PROFILES: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,6 +185,7 @@ pub(crate) enum PadAction {
     Chat,
     PlayerList,
     Pause,
+    Radial,
 }
 
 pub(crate) struct ActionDef {
@@ -209,6 +212,7 @@ impl ActionDef {
             PadAction::Chat => Action::Chat,
             PadAction::PlayerList => Action::PlayerList,
             PadAction::Pause => return tr!("keybinds.pause"),
+            PadAction::Radial => return tr!("gamepad.radial"),
         };
         BINDS[bind as usize].label()
     }
@@ -222,7 +226,7 @@ const fn def(action: PadAction, id: &'static str, default: GamepadButton) -> Act
     }
 }
 
-pub(crate) const ACTIONS: [ActionDef; 15] = [
+pub(crate) const ACTIONS: [ActionDef; 16] = [
     def(PadAction::Jump, "jump", GamepadButton::South),
     def(PadAction::Sneak, "sneak", GamepadButton::RightThumb),
     def(PadAction::Sprint, "sprint", GamepadButton::LeftThumb),
@@ -244,8 +248,9 @@ pub(crate) const ACTIONS: [ActionDef; 15] = [
     ),
     def(PadAction::Perspective, "perspective", GamepadButton::Select),
     def(PadAction::Chat, "chat", GamepadButton::DPadUp),
-    def(PadAction::PlayerList, "playerList", GamepadButton::DPadRight),
+    def(PadAction::PlayerList, "playerList", GamepadButton::East),
     def(PadAction::Pause, "pause", GamepadButton::Start),
+    def(PadAction::Radial, "radial", GamepadButton::DPadRight),
 ];
 
 pub(crate) const MOVE_DEADZONE: (i32, i32) = (5, 90);
@@ -383,6 +388,7 @@ pub(crate) struct Store {
     pub active: usize,
     pub layout: Layout,
     pub profiles: [Profile; PROFILES],
+    pub radial: RadialSettings,
     pub capturing: Option<PadAction>,
     unsaved: bool,
 }
@@ -392,6 +398,11 @@ impl Store {
         active: 0,
         layout: Layout::PlayStation,
         profiles: [Profile::DEFAULT; PROFILES],
+        radial: RadialSettings {
+            mode: super::radial::RadialMode::Hold,
+            stick: super::radial::RadialStick::Right,
+            pages: Vec::new(),
+        },
         capturing: None,
         unsaved: false,
     };
@@ -425,6 +436,7 @@ impl Store {
             "active": self.active,
             "layout": self.layout.id(),
             "profiles": profiles,
+            "radial": self.radial.to_json(),
         })
         .to_string()
     }
@@ -443,18 +455,35 @@ impl Store {
             .and_then(Value::as_str)
             .and_then(Layout::from_id)
             .unwrap_or(store.layout);
+        let has_radial = json.get("radial").is_some();
         let stored = json.get("profiles").and_then(Value::as_array);
         for (profile, json) in store.profiles.iter_mut().zip(stored.into_iter().flatten()) {
             *profile = Profile::from_json(json);
+            // Before the radial menu existed, PlayerList owned D-pad Right by default.
+            // Move that legacy binding back to East so Radial keeps its new default button.
+            if !has_radial
+                && profile.button(PadAction::PlayerList) == GamepadButton::DPadRight
+                && profile.button(PadAction::Radial) == GamepadButton::East
+            {
+                profile.bind(PadAction::PlayerList, GamepadButton::East);
+            }
+        }
+        if let Some(radial) = json.get("radial") {
+            store.radial = RadialSettings::from_json(radial);
+        } else {
+            store.radial = RadialSettings::default();
         }
         store
     }
 }
 
 pub(crate) static STORE: LazyLock<Mutex<Store>> = LazyLock::new(|| {
-    let store = GAMEPAD
+    let mut store = GAMEPAD
         .load()
         .map_or(Store::DEFAULT, |text| Store::parse(&text));
+    if store.radial.pages.is_empty() {
+        store.radial = RadialSettings::default();
+    }
     Mutex::new(store)
 });
 
@@ -484,7 +513,8 @@ mod tests {
         assert_eq!(p.button(PadAction::Drop), GamepadButton::DPadDown);
         assert_eq!(p.button(PadAction::Perspective), GamepadButton::Select);
         assert_eq!(p.button(PadAction::Chat), GamepadButton::DPadUp);
-        assert_eq!(p.button(PadAction::PlayerList), GamepadButton::DPadRight);
+        assert_eq!(p.button(PadAction::PlayerList), GamepadButton::East);
+        assert_eq!(p.button(PadAction::Radial), GamepadButton::DPadRight);
     }
 
     #[test]
@@ -517,6 +547,21 @@ mod tests {
         let loaded = Store::parse(&store.serialize());
         assert_eq!(loaded.active, 2);
         assert_eq!(loaded.profiles, store.profiles);
+    }
+
+    #[test]
+    fn a_legacy_controller_save_gives_dpad_right_to_the_radial_menu() {
+        let text = r#"{"layout": "playstation", "profiles": [{
+            "binds": {"playerList": "dpad_right"}
+        }]}"#;
+        let store = Store::parse(text);
+        assert_eq!(store.profiles[0].button(PadAction::PlayerList), GamepadButton::East);
+        assert_eq!(store.profiles[0].button(PadAction::Radial), GamepadButton::DPadRight);
+
+        // A custom PlayerList binding from an old save must stay where the user put it.
+        let custom = r#"{"profiles": [{"binds": {"playerList": "north"}}]}"#;
+        let store = Store::parse(custom);
+        assert_eq!(store.profiles[0].button(PadAction::PlayerList), GamepadButton::North);
     }
 
     #[test]

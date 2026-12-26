@@ -25,7 +25,9 @@ const Y_ROW_0: f32 = 0.0;
 const Y_ROW_1: f32 = Y_ROW_0 + ROW_H;
 const Y_ROW_2: f32 = Y_ROW_1 + ROW_H;
 const Y_ROW_3: f32 = Y_ROW_2 + ROW_H;
-const Y_BUTTONS_HEADER: f32 = Y_ROW_3 + ROW_H;
+const Y_ROW_4: f32 = Y_ROW_3 + ROW_H;
+const Y_ROW_5: f32 = Y_ROW_4 + ROW_H;
+const Y_BUTTONS_HEADER: f32 = Y_ROW_5 + ROW_H;
 const BUTTONS_HEADER_H: f32 = 2.0 * LINE_HEIGHT;
 const Y_BINDS: f32 = Y_BUTTONS_HEADER + BUTTONS_HEADER_H;
 const BIND_ROW_H: f32 = 20.0;
@@ -154,6 +156,31 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
 
     let layout = store.layout;
     let capturing = store.capturing;
+
+    let (x, y) = cell(0.0, Y_ROW_4);
+    let caption = generic_value(tr!("gamepad.radial_mode"), store.radial.mode.label());
+    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &caption).draw(p, list_ctx) {
+        store.radial.mode = store.radial.mode.next();
+        changed = true;
+    }
+
+    let (x, y) = cell(1.0, Y_ROW_4);
+    let caption = generic_value(tr!("gamepad.radial_stick"), store.radial.stick.label());
+    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &caption).draw(p, list_ctx) {
+        store.radial.stick = store.radial.stick.next();
+        changed = true;
+    }
+
+    let (x, y) = cell(0.0, Y_ROW_5);
+    if Button::new(x, y, BIG_W, WIDGET_HEIGHT, tr!("gamepad.radial_edit")).draw(p, list_ctx) {
+        store.capturing = None;
+        store.flush();
+        state.gamepad_scroll = 0.0;
+        state.gamepad_scroll_drag = None;
+        state.radial_page = 0;
+        state.nav = Some(Screen::RadialMenuEditor);
+    }
+
     let profile = store.profile_mut();
 
     let (x, y) = cell(1.0, Y_ROW_0);
