@@ -504,7 +504,7 @@ pub(crate) fn slot_at(stick: Vec2, tilt: f32) -> Option<usize> {
     if !length.is_finite() || length < tilt {
         return None;
     }
-    let turns = stick.x.atan2(stick.y) / std::f32::consts::TAU;
+    let turns = stick.x.atan2(-stick.y) / std::f32::consts::TAU;
     Some((turns * SLOTS as f32).round().rem_euclid(SLOTS as f32) as usize % SLOTS)
 }
 
@@ -515,7 +515,7 @@ fn keeps_slot(stick: Vec2, keep: f32, slot: usize) -> bool {
     }
     let tau = std::f32::consts::TAU;
     let wedge = tau / SLOTS as f32;
-    let off = (stick.x.atan2(stick.y) - slot as f32 * wedge).rem_euclid(tau);
+    let off = (stick.x.atan2(-stick.y) - slot as f32 * wedge).rem_euclid(tau);
     off.min(tau - off) <= wedge / 2.0 + KEEP_MARGIN
 }
 
